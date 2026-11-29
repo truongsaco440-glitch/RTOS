@@ -61,7 +61,7 @@ volatile bool rx_complete = false;
 #define SPEED_PID_PERIOD_MS 20U
 
 uint8_t rx_buffer[RX_BUFFER_SIZE];
-uint8_t rx_index = 0;
+volatile uint8_t rx_index = 0;
 uint8_t rx_data;
 uint8_t echo_buffer[ECHO_BUFFER_SIZE];
 volatile uint8_t echo_head = 0;
@@ -343,7 +343,7 @@ int main(void)
   printf("STOP                -> (coast + PWM off)\r\n");
   printf("SET_SPEED:<rpm>     -> speed setpoint\r\n");
   printf("GET                 -> print telemetry\r\n");
-  printf("TELEMETRY_ON        -> print every 500 ms\r\n");
+  printf("TELEMETRY_ON        -> print every 500 ms while idle\r\n");
   printf("TELEMETRY_OFF       -> stop periodic telemetry\r\n");
   printf("PID_SPEED:kp,ki,kd  -> tune outer loop\r\n");
   printf("PID_CURRENT:kp,ki,kd -> tune inner loop\r\n");
@@ -386,7 +386,8 @@ int main(void)
       }
     }
 
-    if (telemetry_enabled && now - last_telemetry_tick >= 500U)
+    if (telemetry_enabled && rx_index == 0U && !rx_complete &&
+        echo_tail == echo_head && now - last_telemetry_tick >= 500U)
     {
       last_telemetry_tick = now;
       Print_Telemetry();
@@ -409,6 +410,7 @@ int main(void)
        		UART_Process_Command();
        		rx_complete = 0;
 	 		rx_index = 0;
+            last_telemetry_tick = HAL_GetTick();
 	 		// Re-enable interrupt for next character
 	 		HAL_UART_Receive_IT(&huart2, &rx_buffer[rx_index], 1);
 	 	//	printf("Command: ");
@@ -782,8 +784,18 @@ void UART_Process_Command(void)
     char *val = strtok(NULL, ":=");
     if (val)
     {
-      float rpm = strtof(val, NULL);
-      if (rpm >= -5000.0f && rpm <= 5000.0f)
+      char *endptr = NULL;
+      float rpm = strtof(val, &endptr);
+      while (isspace((unsigned char)*endptr))
+      {
+        endptr++;
+      }
+
+      if (endptr == val || *endptr != '\0')
+      {
+        printf("Error: invalid speed value\r\n");
+      }
+      else if (rpm >= -5000.0f && rpm <= 5000.0f)
       {
         speed_setpoint_rpm = rpm;
         if (rpm == 0.0f)

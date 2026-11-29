@@ -200,7 +200,7 @@ In một lần dữ liệu phản hồi.
 TELEMETRY_ON
 ```
 
-In dữ liệu tự động mỗi 500 ms.
+In dữ liệu tự động mỗi 500 ms khi terminal rảnh; tạm dừng khi đang nhập lệnh và tiếp tục sau khi xử lý lệnh.
 
 ```text
 TELEMETRY_OFF
