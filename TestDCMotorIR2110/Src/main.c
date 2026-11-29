@@ -786,6 +786,7 @@ void UART_Process_Command(void)
     {
       char *endptr = NULL;
       float rpm = strtof(val, &endptr);
+      printf("SET_SPEED debug: value='%s', parsed=%.1f\r\n", val, rpm);
       while (isspace((unsigned char)*endptr))
       {
         endptr++;
