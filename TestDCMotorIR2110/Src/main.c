@@ -341,7 +341,7 @@ int main(void)
   printf("BRAKE               -> \r\n");
   printf("COAST               -> free stop \r\n");
   printf("STOP                -> (coast + PWM off)\r\n");
-  printf("SET_SPEED:<rpm>     -> speed setpoint\r\n");
+  printf("SET_SPEED:<integer rpm> -> speed setpoint\r\n");
   printf("GET                 -> print telemetry\r\n");
   printf("TELEMETRY_ON        -> print every 500 ms while idle\r\n");
   printf("TELEMETRY_OFF       -> stop periodic telemetry\r\n");
@@ -785,19 +785,20 @@ void UART_Process_Command(void)
     if (val)
     {
       char *endptr = NULL;
-      float rpm = strtof(val, &endptr);
-      printf("SET_SPEED debug: value='%s', parsed=%.1f\r\n", val, rpm);
+      long rpm_value = strtol(val, &endptr, 10);
+      bool has_digits = endptr != val;
       while (isspace((unsigned char)*endptr))
       {
         endptr++;
       }
 
-      if (endptr == val || *endptr != '\0')
+      if (!has_digits || *endptr != '\0')
       {
         printf("Error: invalid speed value\r\n");
       }
-      else if (rpm >= -5000.0f && rpm <= 5000.0f)
+      else if (rpm_value >= -5000L && rpm_value <= 5000L)
       {
+        float rpm = (float)rpm_value;
         speed_setpoint_rpm = rpm;
         if (rpm == 0.0f)
         {
@@ -805,7 +806,7 @@ void UART_Process_Command(void)
           current_setpoint_a = 0.0f;
           Motor_Control(DIR_STOP, 0.0f);
         }
-        printf("Speed setpoint: %.1f rpm\r\n", rpm);
+        printf("Speed setpoint: %ld rpm\r\n", rpm_value);
       }
       else
       {
