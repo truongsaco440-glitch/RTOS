@@ -485,7 +485,7 @@ static void MX_ADC1_Init(void)
   HAL_GPIO_Init(GPIOA, &gpio);
 
   ADC1->CR1 = 0;
-  ADC1->CR2 = 0;
+  ADC1->CR2 = ADC_CR2_EXTSEL;
   ADC1->SMPR2 = (7U << 3); /* Channel 1: 239.5 ADC cycles */
   ADC1->SQR1 = 0;
   ADC1->SQR3 = 1U;
@@ -899,7 +899,8 @@ float PID_Update(PID_t *pid, float setpoint, float feedback, float dt)
 
 float Read_Current_Feedback_A(void)
 {
-  ADC1->CR2 |= ADC_CR2_SWSTART;
+  ADC1->SR &= ~ADC_SR_EOC;
+  ADC1->CR2 |= ADC_CR2_EXTTRIG | ADC_CR2_SWSTART;
   while (!(ADC1->SR & ADC_SR_EOC));
   adc_raw_current = (uint32_t)ADC1->DR & 0x0FFFU;
 

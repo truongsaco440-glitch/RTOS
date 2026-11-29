@@ -37,8 +37,8 @@ Stop bit: 1
 Trong Proteus:
 
 1. Thêm `Virtual Terminal`.
-2. Kết nối TX của Virtual Terminal với PA2.
-3. Kết nối RX của Virtual Terminal với PA3.
+2. Kết nối PA2 (USART2_TX) của STM32 với RXD của Virtual Terminal.
+3. Kết nối TXD của Virtual Terminal với PA3 (USART2_RX) của STM32.
 4. Double-click Virtual Terminal.
 5. Chọn baud rate `115200`.
 6. Chọn chế độ `8N1`.
@@ -250,11 +250,11 @@ Nếu chưa có mạch cam biến dòng, có thể tạm cấp một điện áp
 
 ```text
 1.65 V tương ứng dòng 0 A
-1.75 V tương ứng dòng khoảng 0.1 A
-1.85 V tương ứng dòng khoảng 0.2 A
+1.66 V tương ứng dòng khoảng 0.1 A
+1.67 V tương ứng dòng khoảng 0.2 A
 ```
 
-Chỉ áp dụng khi `CURRENT_SENSOR_SCALE_MV_PER_A = 100`.
+Chỉ áp dụng khi `CURRENT_SENSOR_OFFSET_MV = 1650` và `CURRENT_SENSOR_SCALE_MV_PER_A = 100`. Đây chỉ là cách thử phép đo ADC, không phải phản hồi dòng thực từ động cơ. PA1 không được vượt quá 3.3 V; nguồn áp thử phải dùng chung GND với STM32.
 
 ## 9. Kiểm tra PWM
 
@@ -359,6 +359,8 @@ Source hiện có thể dùng ADC trực tiếp bằng register. Nếu mở lạ
 6. Nối ADC vào build Makefile hoặc cho STM32CubeIDE generate lại.
 7. Clean build rồi tạo lại HEX.
 
+Khi dùng ADC1 trực tiếp bằng register, cấu hình regular trigger ở chế độ software (`EXTSEL = SWSTART`) và bật `EXTTRIG` cùng `SWSTART` khi bắt đầu mỗi phép đo. Nếu chỉ đợi cờ `EOC` mà không khởi động conversion đúng cách, vòng điều khiển có thể bị kẹt và UART không còn echo lệnh.
+
 ## 12. Xử lý đứng màn hình sau khi gửi GET
 
 Sau khi gửi `GET`, nếu Virtual Terminal ngừng nhận dữ liệu hoặc STM32 không trả lời, kiểm tra theo thứ tự sau.
@@ -429,6 +431,8 @@ Thay đổi callback UART không tự cập nhật sang Proteus:
 7. Nạp lại HEX.
 8. Nhấn Reset cho STM32.
 9. Chạy lại mô phỏng.
+
+Đảm bảo thời gian sửa đổi của file `.hex` mới hơn source sau khi build. Nếu source đã thay đổi nhưng `.hex` vẫn là bản cũ, Proteus tiếp tục chạy firmware cũ dù đường dẫn `Program File` đúng.
 
 ### 12.5. Kiểm tra đường PA2/PA3
 
