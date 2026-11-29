@@ -367,14 +367,15 @@ Sau khi gửi `GET`, nếu Virtual Terminal ngừng nhận dữ liệu hoặc ST
 
 Không gọi `HAL_UART_Transmit(..., HAL_MAX_DELAY)` bên trong `HAL_UART_RxCpltCallback()`. Ngắt RX không nên chờ truyền dữ liệu vô thời hạn vì có thể làm ngắt hoặc chuỗi truyền bị treo.
 
-Phiên bản source hiện tại đã bỏ echo TX khỏi callback ngắt. Callback chỉ làm các công việc sau:
+Callback ngắt không truyền UART trực tiếp để tránh chờ truyền trong ngắt. Callback đưa ký tự nhận được vào hàng đợi echo; vòng lặp chính gửi các ký tự này lên Virtual Terminal, bao gồm cả thao tác Backspace. Callback chỉ làm các công việc sau:
 
 - Kiểm tra ký tự nhận được.
 - Xử lý Backspace.
+- Đưa ký tự vào hàng đợi echo để vòng lặp chính hiển thị lại ký tự vừa gõ.
 - Đánh dấu `rx_complete` khi gặp `\r`, `\n` hoặc hết buffer.
 - Khởi động lại `HAL_UART_Receive_IT()` khi chưa nhận xong.
 
-Sau khi `rx_complete = 1`, luồng chính gọi `UART_Process_Command()` và gửi kết quả qua `printf()`.
+Sau khi `rx_complete = 1` và hàng đợi echo đã được gửi hết, luồng chính gọi `UART_Process_Command()` và gửi kết quả qua `printf()`.
 
 ### 12.2. Gửi đúng định dạng lệnh
 
@@ -484,3 +485,34 @@ Nhận '\r' hoặc '\n'
 - Nếu phản hồi tốc độ bằng nhau 0, kiểm tra PA0, TIM2 và encoder.
 - Nếu phản hồi dòng bằng offset, kiểm tra PA1 và công thức ADC.
 - Sau khi sửa source hoặc ADC configuration, phải rebuild `.hex` rồi nạp lại vào STM32 trong Proteus.
+
+## 14. Cảnh báo khi chạy mô phỏng Proteus
+
+### 14.1. Cảnh báo APB1 overclocked
+
+Trong cấu hình hiện tại, `SystemClock_Config()` đặt `APB1CLKDivider = RCC_HCLK_DIV2`; file `.ioc` cũng đặt APB1 `/2`, tương ứng PCLK1 = 36 MHz khi HCLK = 72 MHz. Đây là giới hạn đúng của STM32F103, vì vậy không cần đổi clock thêm. Nếu Proteus vẫn báo APB1 overclocked:
+
+1. Kiểm tra STM32 trong sơ đồ đang nạp đúng file `.hex` mới build từ project này.
+2. Reset mô phỏng và xem cảnh báo có còn xuất hiện sau khi MCU khởi tạo xong không.
+3. Nếu cảnh báo vẫn lặp lại, kiểm tra cấu hình clock trong file `.hex`/project đang chạy và thuộc tính clock của MCU trong Proteus.
+
+Timer APB1 vẫn nhận clock 72 MHz khi prescaler APB1 lớn hơn 1; không tăng PCLK1 lên 72 MHz để xử lý cảnh báo này.
+
+### 14.2. Logic contention trên các net MCU và cầu H
+
+Logic contention nghĩa là có nhiều nguồn cùng lái một net với mức logic khác nhau. Không thể xác định chính xác nguồn gây tranh chấp chỉ từ tên net trong cửa sổ Messages; cần mở sơ đồ và lần theo từng net được báo.
+
+Theo cấu hình source và `.ioc` hiện tại:
+
+- USART2 dùng PA2 (TX) và PA3 (RX); không cần chuyển UART sang USART2 lần nữa.
+- PA8 và PA9 đang được cấu hình làm TIM1_CH1 và TIM1_CH2, là hai ngõ PWM điều khiển cầu H.
+- PA0 là ngõ vào TIM2_CH1 để đo tốc độ; firmware không dùng PA10 làm chân đo tốc độ.
+- Thuộc tính `Use MCO pin` của MCU trong sơ đồ Proteus hiện đang tắt.
+
+Vì vậy, cảnh báo có tên `U1_USART1_TX`, `U1_MCO`, `SPEED_CHECK`, `HN1` hoặc `HN2` không tự chứng minh rằng firmware đang bật USART1, MCO, hoặc cấu hình PA10 thành output. Trên sơ đồ, kiểm tra các net tương ứng và đảm bảo mỗi net chỉ có một nguồn output chủ động; các tín hiệu encoder/tốc độ phải đi vào PA0, không nối chung với một output MCU hay nguồn xung khác. Kiểm tra PA8/PA9 chỉ nối tới ngõ vào điều khiển driver, không bị nối chung với output khác. Không nối trực tiếp hai output của MCU, nguồn xung, hoặc output driver vào cùng một net.
+
+Chỉ thay đổi pin mapping hoặc dây nối sau khi xác định được chính xác hai nguồn đang tranh chấp; không chuyển chân PWM/UART theo tên net phỏng đoán.
+
+### 14.3. Mô phỏng chậm hơn thời gian thực
+
+Cảnh báo `Simulation is not running in real time due to excessive CPU load` thường chỉ cho biết Proteus không mô phỏng kịp tốc độ thời gian thực, không đồng nghĩa firmware bị dừng. Giảm tải bằng cách tắt bớt trace/debug của MCU, animation, graph và probe không cần thiết; đồng thời giảm tần suất telemetry. Không thay đổi clock hoặc tần số PWM nếu chưa xác nhận yêu cầu điều khiển và giới hạn phần cứng.

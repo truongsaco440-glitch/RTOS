@@ -56,12 +56,18 @@ volatile bool tx_complete = false;
 volatile bool rx_complete = false;
 
 #define RX_BUFFER_SIZE 100
+#define ECHO_BUFFER_SIZE 128U
 #define CONTROL_PERIOD_MS 10U
 #define SPEED_PID_PERIOD_MS 20U
 
 uint8_t rx_buffer[RX_BUFFER_SIZE];
 uint8_t rx_index = 0;
 uint8_t rx_data;
+uint8_t echo_buffer[ECHO_BUFFER_SIZE];
+volatile uint8_t echo_head = 0;
+volatile uint8_t echo_tail = 0;
+volatile bool echo_overflow = false;
+volatile bool echo_tx_error = false;
 
 float current_duty = 0.0f;        // Duty hiện tại (%)
 float current_freq = 10000.0f;    // Tần số PWM mặc định 10kHz
@@ -149,29 +155,77 @@ int __io_putchar(int ch)
     return ch;
 }
 
+static void UART_Queue_Echo(uint8_t ch)
+{
+    uint8_t next = (uint8_t)((echo_head + 1U) % ECHO_BUFFER_SIZE);
+    if (next == echo_tail)
+    {
+        echo_overflow = true;
+        return;
+    }
+
+    echo_buffer[echo_head] = ch;
+    echo_head = next;
+}
+
+static void UART_Process_Echo(void)
+{
+    while (echo_tail != echo_head)
+    {
+        uint8_t ch = echo_buffer[echo_tail];
+        if (HAL_UART_Transmit(&huart2, &ch, 1, HAL_MAX_DELAY) != HAL_OK)
+        {
+            echo_tx_error = true;
+            echo_tail = echo_head;
+            break;
+        }
+
+        echo_tail = (uint8_t)((echo_tail + 1U) % ECHO_BUFFER_SIZE);
+    }
+
+    if (echo_overflow || echo_tx_error)
+    {
+        echo_overflow = false;
+        echo_tx_error = false;
+        printf("\r\nUART echo error\r\n");
+    }
+}
+
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
     if (huart->Instance == USART2) {
-    	uint8_t received_char = rx_buffer[rx_index];
-    	// Handle backspace / delete
-    	if (received_char == '\b' || received_char == 0x7F) {  // \b = 0x08, DEL = 0x7F
-    	     if (rx_index > 0) {
-    	            rx_index--;  // Remove the last character from buffer
-    	        }
-    	 }
-    	else {
-			// Check for end of string (e.g., newline or buffer full)
-			if (rx_buffer[rx_index] == '\n'|| rx_buffer[rx_index] == '\r' || rx_index >= RX_BUFFER_SIZE - 1) {
-				rx_complete = 1;
-			}
-			else {
-				rx_index++;
+        uint8_t received_char = rx_buffer[rx_index];
 
-			}
-    	}
-    	if (!rx_complete) {
-    	        HAL_UART_Receive_IT(&huart2, &rx_buffer[rx_index], 1);
-   	    }
+        if (received_char == '\b' || received_char == 0x7F)
+        {
+            if (rx_index > 0)
+            {
+                rx_index--;
+                UART_Queue_Echo('\b');
+                UART_Queue_Echo(' ');
+                UART_Queue_Echo('\b');
+            }
+        }
+        else if (received_char == '\n' || received_char == '\r')
+        {
+            UART_Queue_Echo('\r');
+            UART_Queue_Echo('\n');
+            rx_complete = 1;
+        }
+        else
+        {
+            UART_Queue_Echo(received_char);
+            rx_index++;
+            if (rx_index >= RX_BUFFER_SIZE - 1U)
+            {
+                rx_complete = 1;
+            }
+        }
+
+        if (!rx_complete)
+        {
+            HAL_UART_Receive_IT(&huart2, &rx_buffer[rx_index], 1);
+        }
     }
 }
 
@@ -306,6 +360,7 @@ int main(void)
     static uint32_t last_speed_pid_tick = 0;
     static uint32_t last_telemetry_tick = 0;
     uint32_t now = HAL_GetTick();
+    UART_Process_Echo();
 
     if (now - last_control_tick >= CONTROL_PERIOD_MS)
     {
@@ -343,7 +398,7 @@ int main(void)
 	// HAL_Delay(1000);
 
      // Xử lý lệnh UART khi nhận được '\n'
-	 if(rx_complete == 1)
+	 if(rx_complete == 1 && echo_tail == echo_head)
 	 	{
 	 		// Null-terminate the string
 	 		rx_buffer[rx_index] = '\0';
